@@ -71,6 +71,38 @@ run() {
     fi
 }
 
+build_pkgconfig_example() {
+    local module="$1" example="$2" libdir tmpdir linkage static_flag libs
+
+    libdir=$(sed -n 's/^libdir=//p' "$module.pc")
+    tmpdir=$(mktemp -d)
+
+    for linkage in shared static; do
+        if [[ "$linkage" == shared && ! -f "$libdir/lib$module.so" ]] ||
+           [[ "$linkage" == static && ! -f "$libdir/lib$module.a" ]]; then
+            echo "$linkage libraries are not installed, skipping the $linkage $module build"
+            continue
+        fi
+
+        static_flag=""
+        if [[ "$linkage" == static ]]; then
+            static_flag=--static
+        fi
+
+        libs=$(PKG_CONFIG_PATH="$libdir/pkgconfig" pkg-config ${static_flag:+"$static_flag"} --libs "$module")
+        if [[ "$linkage" == static ]]; then
+            # Replace each -lavahi-xxx flag with the full path of its static archive
+            libs=$(sed -E "s#-l(avahi-[a-z]+)#$libdir/lib\\1.a#g" <<<"$libs")
+        fi
+
+        # shellcheck disable=SC2046,SC2086
+        ${CC:-cc} ${CFLAGS:-} -o "$tmpdir/$linkage-$(basename "$example" .c)" "$example" \
+            $(PKG_CONFIG_PATH="$libdir/pkgconfig" pkg-config --cflags "$module") $libs
+    done
+
+    rm -rf "$tmpdir"
+}
+
 should_fail() {
     if "$@"; then
         dump_journal
@@ -277,6 +309,7 @@ fi
 
 if [[ "$WITH_DBUS" == true ]]; then
     run ./avahi-client/client-test
+    build_pkgconfig_example avahi-client examples/client-browse-services.c
 
     if [[ ! "$OS" =~ (alpine|omnios|openbsd) ]]; then
         run ./avahi-compat-howl/address-test
@@ -300,6 +333,7 @@ if unshare -n true 2>/dev/null; then
 fi
 run ./avahi-core/avahi-test
 run ./avahi-core/querier-test
+build_pkgconfig_example avahi-core examples/core-browse-services.c
 
 for test_case in self_loop retransmit_cname one_normal one_loop two_normal two_loop two_loop_inner two_loop_inner2 three_normal three_loop diamond both_directions cname_answer_diamond cname_answer; do
     run ./avahi-core/cname-test $test_case

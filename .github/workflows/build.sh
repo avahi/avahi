@@ -251,13 +251,7 @@ case "$1" in
             export ASAN_OPTIONS=strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1
             export UBSAN_OPTIONS=print_stacktrace=1:print_summary=1:halt_on_error=1
 
-            # avahi fails to compile with clang and ASan/UBSan with
-            #     configure: error: Missing POSIX Threads support
-            # because acx_pthread is out of date. The kludge should be
-            # removed once acx_pthread gets updated.
             if [[ "$CC" == clang ]]; then
-                sed -i.bak 's/check_inconsistencies=yes/check_inconsistencies=no/' common/acx_pthread.m4
-
                 # https://github.com/avahi/avahi/issues/584
                 CFLAGS+=' -fno-sanitize=function'
             fi

@@ -74,8 +74,6 @@ if [[ -n "${FUZZING_ENGINE:-}" ]]; then
     fi
 fi
 
-sed -i.bak 's/check_inconsistencies=yes/check_inconsistencies=no/' common/acx_pthread.m4
-
 autoreconf -ivf
 if ! ./configure \
     --disable-stack-protector --disable-qt3 --disable-qt4 --disable-qt5 --disable-gtk \

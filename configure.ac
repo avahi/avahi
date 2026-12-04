@@ -152,7 +152,7 @@ AC_CACHE_CHECK([whether the C++ compiler works], [avahi_cv_sys_cxx_works], [
     AC_MSG_FAILURE([The C++ compiler does not work])
 [ fi ]
 
-ACX_PTHREAD(,AC_MSG_ERROR([Missing POSIX Threads support]))
+AX_PTHREAD([],[AC_MSG_ERROR(Missing POSIX Threads support)])
 
 #
 # Check for netlink.h

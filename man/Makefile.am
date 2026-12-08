@@ -22,9 +22,7 @@ if BUILD_MANPAGES
 
 man_MANS = \
 	avahi-daemon.8 \
-	avahi-dnsconfd.8 \
 	avahi-daemon.conf.5 \
-	avahi-dnsconfd.action.8 \
 	avahi.service.5 \
 	avahi.hosts.5
 
@@ -78,6 +76,16 @@ if HAVE_LIBDAEMON
 man_MANS += \
 	avahi-autoipd.8 \
 	avahi-autoipd.action.8
+
+endif
+endif
+
+if ENABLE_DNSCONFD
+if HAVE_LIBDAEMON
+
+man_MANS += \
+	avahi-dnsconfd.8 \
+	avahi-dnsconfd.action.8
 
 endif
 endif

@@ -17,6 +17,7 @@
 
 EXTRA_DIST=avahi-dnsconfd.action avahi-dnsconfd.service.in
 
+if ENABLE_DNSCONFD
 if HAVE_XML
 if HAVE_LIBDAEMON
 
@@ -49,5 +50,6 @@ endif
 
 CLEANFILES = $(systemdsystemunit_DATA)
 
+endif
 endif
 endif

@@ -970,6 +970,20 @@ AC_ARG_ENABLE(autoipd,
 AM_CONDITIONAL(ENABLE_AUTOIPD, test "x$ENABLE_AUTOIPD" = "xyes")
 
 #
+# Build dnsconfd?
+#
+AC_ARG_ENABLE(dnsconfd,
+        AS_HELP_STRING([--enable-dnsconfd],[Enable avahi-dnsconfd]),
+        [case "${enableval}" in
+                yes) ENABLE_DNSCONFD=yes ;;
+                no)  ENABLE_DNSCONFD=no ;;
+                *) AC_MSG_ERROR(bad value ${enableval} for --enable-dnsconfd) ;;
+        esac],
+        [ENABLE_DNSCONFD=no])
+
+AM_CONDITIONAL([ENABLE_DNSCONFD], test "x$ENABLE_DNSCONFD" = "xyes")
+
+#
 # Defining users and groups
 #
 AC_ARG_WITH(avahi_user, AS_HELP_STRING([--with-avahi-user=<user>],[User for running avahi-daemon (avahi)]))
@@ -1278,7 +1292,7 @@ fi
 echo "\
     Building libavahi-core              yes
     Building avahi-daemon:              ${BUILD_DAEMON}
-    Building avahi-dnsconfd:            ${BUILD_DAEMON}
+    Building avahi-dnsconfd:            ${ENABLE_DNSCONFD}
     Building libavahi-client:           ${BUILD_CLIENT}
     Building avahi-utils:               ${BUILD_CLIENT}
     Building avahi-python:              ${BUILD_PYTHON}

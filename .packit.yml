@@ -21,6 +21,12 @@ actions:
     - "sed -ri '/^## downstream patches/aPatch100: avahi-0.6.30-mono-libdir.patch' .packit_rpm/avahi.spec"
     # The bug where the empty directory was created when Python was disabled is fixed upstream
     - "sed -i '/libdir}\\/avahi$/d' .packit_rpm/avahi.spec"
+    # The Fedora package still expects dnsconfd to be present and fails with
+    # RPM build errors:
+    # error: File not found: /builddir/build/BUILD/avahi-0.9.rc5-build/BUILDROOT/etc/avahi/avahi-dnsconfd.action
+    # ...
+    # without the kludge.
+    - "sed -i '/^%configure/a--enable-dnsconfd \\\\' .packit_rpm/avahi.spec"
 
 jobs:
 - job: copr_build

@@ -283,6 +283,7 @@ case "$1" in
             "--enable-compat-howl"
             "--enable-compat-libdns_sd"
             "--enable-core-docs"
+            "--enable-dnsconfd"
             "--enable-tests"
             "--localstatedir=/var"
         )

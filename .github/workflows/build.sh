@@ -566,7 +566,7 @@ EOL
             rcctl -d start messagebus
         else
             adduser --system --group avahi
-            systemctl reload dbus
+            gdbus call --system --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.ReloadConfig
         fi
 
         pin_drill

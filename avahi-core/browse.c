@@ -268,7 +268,7 @@ static void lookup_multicast_callback(
             if (r->key->clazz == AVAHI_DNS_CLASS_IN &&
                 r->key->type == AVAHI_DNS_TYPE_CNAME)
                 /* It's a CNAME record, so let's drop that query! */
-                lookup_drop_cname(l, interface, protocol, 0, r);
+                lookup_drop_cname(l, interface, protocol, l->flags, r);
             else {
                 /* It's a normal record, so let's call the user callback */
 
@@ -411,7 +411,7 @@ static void lookup_drop_cname(AvahiSRBLookup *l, AvahiIfIndex interface, AvahiPr
         assert(n);
 
         if ((n->interface == AVAHI_IF_UNSPEC || n->interface == interface) &&
-            (n->interface == AVAHI_PROTO_UNSPEC || n->protocol == protocol) &&
+            (n->protocol == AVAHI_PROTO_UNSPEC || n->protocol == protocol) &&
             n->flags == flags &&
             avahi_key_equal(n->key, k))
             break;

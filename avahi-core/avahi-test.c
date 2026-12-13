@@ -34,6 +34,7 @@
 #include <avahi-common/malloc.h>
 #include <avahi-common/simple-watch.h>
 #include <avahi-common/alternative.h>
+#include <avahi-common/strlst.h>
 #include <avahi-common/timeval.h>
 
 #include <avahi-core/core.h>
@@ -47,6 +48,77 @@ static AvahiServer *server = NULL;
 static char *service_name = NULL;
 
 static const AvahiPoll *poll_api;
+
+static unsigned count_group_entries(AvahiServer *s, AvahiSEntryGroup *g) {
+    void *state = NULL;
+    const AvahiRecord *r;
+    unsigned n = 0;
+
+    while ((r = avahi_server_iterate(s, g, &state))) {
+        n++;
+        avahi_record_unref((AvahiRecord *) r);
+    }
+
+    return n;
+}
+
+static void check_service_update_does_not_leak_entries(void) {
+    AvahiSEntryGroup *update_group;
+    AvahiStringList *txt;
+    unsigned n_initial, n_after;
+    int ret;
+    int i;
+
+    update_group = avahi_s_entry_group_new(server, NULL, NULL);
+    assert(update_group);
+
+    txt = avahi_string_list_new("test=1", NULL);
+    assert(txt);
+    ret = avahi_server_add_service_strlst(server, update_group, AVAHI_IF_UNSPEC, AVAHI_PROTO_UNSPEC, 0,
+                                          "update-test", "_http._tcp", NULL, NULL, 80, txt);
+    avahi_string_list_free(txt);
+    assert(ret == AVAHI_OK);
+
+    n_initial = count_group_entries(server, update_group);
+    assert(n_initial == 4);
+
+    for (i = 0; i < 40; i++) {
+        char value[32];
+
+        snprintf(value, sizeof(value), "test=%d", i + 2);
+        txt = avahi_string_list_new(value, NULL);
+        assert(txt);
+        ret = avahi_server_add_service_strlst(server, update_group, AVAHI_IF_UNSPEC, AVAHI_PROTO_UNSPEC,
+                                              AVAHI_PUBLISH_UPDATE, "update-test", "_http._tcp", NULL, NULL,
+                                              (uint16_t) (8000 + i), txt);
+        avahi_string_list_free(txt);
+        assert(ret == AVAHI_OK);
+    }
+
+    n_after = count_group_entries(server, update_group);
+    if (n_after != n_initial) {
+        avahi_log_error("AVAHI_PUBLISH_UPDATE leaked entries: %u -> %u", n_initial, n_after);
+        assert(n_after == n_initial);
+    }
+
+    /* An invalid TXT update must not leave newly added PTR/SRV records
+     * behind when the error path skips rollback for update calls. */
+    txt = avahi_string_list_new("", NULL);
+    assert(txt);
+    ret = avahi_server_add_service_strlst(server, update_group, AVAHI_IF_UNSPEC, AVAHI_PROTO_UNSPEC,
+                                          AVAHI_PUBLISH_UPDATE | AVAHI_PUBLISH_NO_COOKIE,
+                                          "update-test", "_http._tcp", NULL, NULL, 80, txt);
+    avahi_string_list_free(txt);
+    assert(ret < 0);
+
+    n_after = count_group_entries(server, update_group);
+    if (n_after != n_initial) {
+        avahi_log_error("invalid AVAHI_PUBLISH_UPDATE left partial entries: %u -> %u", n_initial, n_after);
+        assert(n_after == n_initial);
+    }
+
+    avahi_s_entry_group_free(update_group);
+}
 
 static void quit_timeout_callback(AVAHI_GCC_UNUSED AvahiTimeout *timeout, void* userdata) {
     AvahiSimplePoll *simple_poll = userdata;
@@ -214,6 +286,8 @@ static void create_entries(int new_name) {
         goto fail;
     }
     avahi_record_unref(r);
+
+    check_service_update_does_not_leak_entries();
 
     avahi_s_entry_group_commit(group);
     return;

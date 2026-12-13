@@ -624,11 +624,15 @@ static int server_add_service_strlst_nocopy(
         goto fail;
     }
 
-    /* Add service enumeration PTR record */
+    /* Add service enumeration PTR record.  With AVAHI_PUBLISH_UPDATE the
+     * service identity is unchanged, so these PTR records already exist
+     * and must not be added again. */
 
-    if (!(ptr_entry = server_add_ptr_internal(s, g, interface, protocol, 0, AVAHI_DEFAULT_TTL, ptr_name, svc_name))) {
-        ret = avahi_server_errno(s);
-        goto fail;
+    if (!(flags & AVAHI_PUBLISH_UPDATE)) {
+        if (!(ptr_entry = server_add_ptr_internal(s, g, interface, protocol, 0, AVAHI_DEFAULT_TTL, ptr_name, svc_name))) {
+            ret = avahi_server_errno(s);
+            goto fail;
+        }
     }
 
     /* Add SRV record */
@@ -643,7 +647,10 @@ static int server_add_service_strlst_nocopy(
     r->data.srv.port = port;
     r->data.srv.name = h;
     h = NULL;
-    srv_entry = server_add_internal(s, g, interface, protocol, AVAHI_PUBLISH_UNIQUE, r);
+    /* Keep AVAHI_PUBLISH_UPDATE so server_add_internal() updates the
+     * existing SRV record instead of allocating a second entry. */
+    srv_entry = server_add_internal(s, g, interface, protocol,
+                                    AVAHI_PUBLISH_UNIQUE | (flags & AVAHI_PUBLISH_UPDATE), r);
     avahi_record_unref(r);
 
     if (!srv_entry) {
@@ -656,7 +663,9 @@ static int server_add_service_strlst_nocopy(
     if (!(flags & AVAHI_PUBLISH_NO_COOKIE))
         strlst = add_magic_cookie(s, strlst);
 
-    txt_entry = server_add_txt_strlst_nocopy(s, g, interface, protocol, AVAHI_PUBLISH_UNIQUE, AVAHI_DEFAULT_TTL, svc_name, strlst);
+    txt_entry = server_add_txt_strlst_nocopy(s, g, interface, protocol,
+                                             AVAHI_PUBLISH_UNIQUE | (flags & AVAHI_PUBLISH_UPDATE),
+                                             AVAHI_DEFAULT_TTL, svc_name, strlst);
     strlst = NULL;
 
     if (!txt_entry) {
@@ -666,12 +675,16 @@ static int server_add_service_strlst_nocopy(
 
     /* Add service type enumeration record */
 
-    if (!(enum_entry = server_add_ptr_internal(s, g, interface, protocol, 0, AVAHI_DEFAULT_TTL, enum_ptr, ptr_name))) {
-        ret = avahi_server_errno(s);
-        goto fail;
+    if (!(flags & AVAHI_PUBLISH_UPDATE)) {
+        if (!(enum_entry = server_add_ptr_internal(s, g, interface, protocol, 0, AVAHI_DEFAULT_TTL, enum_ptr, ptr_name))) {
+            ret = avahi_server_errno(s);
+            goto fail;
+        }
     }
 
 fail:
+    /* In update mode the records above are existing entries updated in
+     * place, not new allocations, so they must not be freed here. */
     if (ret != AVAHI_OK && !(flags & AVAHI_PUBLISH_UPDATE)) {
         if (srv_entry)
             avahi_entry_free(s, srv_entry);

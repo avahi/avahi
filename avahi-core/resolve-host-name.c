@@ -33,6 +33,9 @@
 
 #define TIMEOUT_MSEC 5000
 
+/* Matches the ALL_FOR_NOW delay of multicast lookups */
+#define ADDRESS_WAIT_MSEC 1000
+
 struct AvahiSHostNameResolver {
     AvahiServer *server;
     char *host_name;
@@ -44,11 +47,13 @@ struct AvahiSHostNameResolver {
     void* userdata;
 
     AvahiRecord *address_record;
+    int address_link_local;
     AvahiIfIndex interface;
     AvahiProtocol protocol;
     AvahiLookupResultFlags flags;
 
     AvahiTimeEvent *time_event;
+    AvahiTimeEvent *defer_time_event;
 
     AVAHI_LLIST_FIELDS(AvahiSHostNameResolver, resolver);
 };
@@ -59,6 +64,11 @@ static void finish(AvahiSHostNameResolver *r, AvahiResolverEvent event) {
     if (r->time_event) {
         avahi_time_event_free(r->time_event);
         r->time_event = NULL;
+    }
+
+    if (r->defer_time_event) {
+        avahi_time_event_free(r->defer_time_event);
+        r->defer_time_event = NULL;
     }
 
     switch (event) {
@@ -94,6 +104,38 @@ static void finish(AvahiSHostNameResolver *r, AvahiResolverEvent event) {
     }
 }
 
+static void defer_callback(AVAHI_GCC_UNUSED AvahiTimeEvent *e, void *userdata) {
+    AvahiSHostNameResolver *r = userdata;
+
+    assert(r);
+
+    avahi_time_event_free(r->defer_time_event);
+    r->defer_time_event = NULL;
+
+    finish(r, AVAHI_RESOLVER_FOUND);
+}
+
+/* RFC 3927 section 1.4 prefers routable addresses to IPv4 link-local ones, and
+ * a host may announce both, the link-local one first. The TIMEOUT_MSEC timer
+ * runs from the start of the lookup and could fire during the wait, failing a
+ * lookup that has an address: free it. */
+static void report_found(AvahiSHostNameResolver *r) {
+    struct timeval tv;
+
+    assert(r);
+
+    if (!r->address_link_local)
+        finish(r, AVAHI_RESOLVER_FOUND);
+    else if (!r->defer_time_event) {
+        if (r->time_event) {
+            avahi_time_event_free(r->time_event);
+            r->time_event = NULL;
+        }
+
+        r->defer_time_event = avahi_time_event_new(r->server->time_event_queue, avahi_elapse_time(&tv, ADDRESS_WAIT_MSEC, 0), defer_callback, r);
+    }
+}
+
 static void time_event_callback(AvahiTimeEvent *e, void *userdata) {
     AvahiSHostNameResolver *r = userdata;
 
@@ -126,6 +168,7 @@ static void record_browser_callback(
     void* userdata) {
 
     AvahiSHostNameResolver *r = userdata;
+    int link_local;
 
     assert(rr);
     assert(r);
@@ -136,10 +179,11 @@ static void record_browser_callback(
             assert(record);
             assert(record->key->type == AVAHI_DNS_TYPE_A || record->key->type == AVAHI_DNS_TYPE_AAAA);
 
-            if (r->interface > 0 && interface != r->interface)
+            /* While waiting, the routable record may come from another interface or protocol */
+            if (r->interface > 0 && interface != r->interface && !r->defer_time_event)
                 return;
 
-            if (r->protocol != AVAHI_PROTO_UNSPEC && protocol != r->protocol)
+            if (r->protocol != AVAHI_PROTO_UNSPEC && protocol != r->protocol && !r->defer_time_event)
                 return;
 
             if (r->interface <= 0)
@@ -148,11 +192,23 @@ static void record_browser_callback(
             if (r->protocol == AVAHI_PROTO_UNSPEC)
                 r->protocol = protocol;
 
-            if (!r->address_record) {
+            link_local = record->key->type == AVAHI_DNS_TYPE_A && avahi_record_is_link_local_address(record);
+
+            if (!r->address_record ||
+                (r->defer_time_event &&
+                 record->key->type == AVAHI_DNS_TYPE_A &&
+                 !link_local)) {
+
+                if (r->address_record)
+                    avahi_record_unref(r->address_record);
+
                 r->address_record = avahi_record_ref(record);
+                r->address_link_local = link_local;
+                r->interface = interface;
+                r->protocol = protocol;
                 r->flags = flags;
 
-                finish(r, AVAHI_RESOLVER_FOUND);
+                report_found(r);
             }
 
             break;
@@ -164,6 +220,12 @@ static void record_browser_callback(
             if (r->address_record && avahi_record_equal_no_ttl(record, r->address_record)) {
                 avahi_record_unref(r->address_record);
                 r->address_record = NULL;
+
+                /* The wait was for a better record than this one */
+                if (r->defer_time_event) {
+                    avahi_time_event_free(r->defer_time_event);
+                    r->defer_time_event = NULL;
+                }
 
                 r->flags = flags;
 
@@ -234,13 +296,14 @@ AvahiSHostNameResolver *avahi_s_host_name_resolver_prepare(
     r->callback = callback;
     r->userdata = userdata;
     r->address_record = NULL;
+    r->address_link_local = 0;
     r->interface = interface;
     r->protocol = protocol;
     r->flags = 0;
 
     r->record_browser_a = r->record_browser_aaaa = NULL;
 
-    r->time_event = NULL;
+    r->time_event = r->defer_time_event = NULL;
 
     AVAHI_LLIST_PREPEND(AvahiSHostNameResolver, resolver, server->host_name_resolvers, r);
 
@@ -298,6 +361,8 @@ void avahi_s_host_name_resolver_free(AvahiSHostNameResolver *r) {
 
     if (r->time_event)
         avahi_time_event_free(r->time_event);
+    if (r->defer_time_event)
+        avahi_time_event_free(r->defer_time_event);
 
     if (r->address_record)
         avahi_record_unref(r->address_record);

@@ -85,7 +85,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ['freebsd']
-        version: ['14.5', '15.1']
+        version: ['14.5', '15.2']
         architecture: ['x86_64']
         env:
           - { CC: "clang", ASAN_UBSAN: "false", DISTCHECK: "true" }
@@ -93,7 +93,7 @@ jobs:
           - { CC: "clang", ASAN_UBSAN: "false", VALGRIND: "true" }
         include:
           - os: 'freebsd'
-            version: '15.1'
+            version: '15.2'
             env: { CC: "clang", ASAN_UBSAN: "true" }
             architecture: 'arm64'
           - os: 'netbsd'
@@ -104,6 +104,10 @@ jobs:
             version: '11.1'
             env: { CC: "clang", ASAN_UBSAN: "true" }
             architecture: 'x86_64'
+          - os: 'netbsd'
+            version: '11.1'
+            env: { CC: "gcc", ASAN_UBSAN: "true" }
+            architecture: 'i386'
           - os: 'omnios'
             version: 'r151060'
             env: { CC: "gcc" }
@@ -119,7 +123,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Start VM
-        uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
+        uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
         with:
           operating_system: ${{ matrix.os }}
           version: ${{ matrix.version }}

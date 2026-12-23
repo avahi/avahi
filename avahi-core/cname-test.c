@@ -232,7 +232,7 @@ static void avahi_test_initialize(char *test_case) {
 
 static void run(AvahiLookupFlags flags) {
     int error;
-    struct timeval tv;
+    struct AvahiTimeVal tv;
 
     AvahiSHostNameResolver *hnr;
     AvahiServerConfig config;

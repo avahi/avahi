@@ -512,7 +512,7 @@ static void add_to_cache(AvahiWideAreaLookupEngine *e, AvahiRecord *r) {
 
     gettimeofday(&c->timestamp, NULL);
     c->expiry = c->timestamp;
-    avahi_timeval_add(&c->expiry, r->ttl * 1000000);
+    avahi_timeval_add(&c->expiry, (AvahiUsec) r->ttl * 1000000);
 
     if (c->time_event)
         avahi_time_event_update(c->time_event, &c->expiry);

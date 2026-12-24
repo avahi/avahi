@@ -32,6 +32,11 @@
 #define AVAHI_QUERY_HISTORY_MSEC 100
 #define AVAHI_QUERY_DEFER_MSEC 100
 
+/* Incoming queries stop adding history jobs at this many. The list is
+ * searched for every question, so one packet must not be able to grow it
+ * without limit. */
+#define AVAHI_QUERY_HISTORY_MAX 256
+
 typedef struct AvahiQueryJob AvahiQueryJob;
 typedef struct AvahiKnownAnswer AvahiKnownAnswer;
 
@@ -70,6 +75,7 @@ struct AvahiQueryScheduler {
     AvahiTimeEventQueue *time_event_queue;
 
     unsigned next_id;
+    unsigned n_history;
 
     AVAHI_LLIST_HEAD(AvahiQueryJob, jobs);
     AVAHI_LLIST_HEAD(AvahiQueryJob, history);
@@ -93,9 +99,10 @@ static AvahiQueryJob* job_new(AvahiQueryScheduler *s, AvahiKey *key, int done) {
     qj->n_posted = 1;
     qj->id = s->next_id++;
 
-    if ((qj->done = done))
+    if ((qj->done = done)) {
         AVAHI_LLIST_PREPEND(AvahiQueryJob, jobs, s->history, qj);
-    else
+        s->n_history++;
+    } else
         AVAHI_LLIST_PREPEND(AvahiQueryJob, jobs, s->jobs, qj);
 
     return qj;
@@ -108,9 +115,10 @@ static void job_free(AvahiQueryScheduler *s, AvahiQueryJob *qj) {
     if (qj->time_event)
         avahi_time_event_free(qj->time_event);
 
-    if (qj->done)
+    if (qj->done) {
         AVAHI_LLIST_REMOVE(AvahiQueryJob, jobs, s->history, qj);
-    else
+        s->n_history--;
+    } else
         AVAHI_LLIST_REMOVE(AvahiQueryJob, jobs, s->jobs, qj);
 
     avahi_key_unref(qj->key);
@@ -141,6 +149,7 @@ static void job_mark_done(AvahiQueryScheduler *s, AvahiQueryJob *qj) {
 
     AVAHI_LLIST_REMOVE(AvahiQueryJob, jobs, s->jobs, qj);
     AVAHI_LLIST_PREPEND(AvahiQueryJob, jobs, s->history, qj);
+    s->n_history++;
 
     qj->done = 1;
 
@@ -160,6 +169,7 @@ AvahiQueryScheduler *avahi_query_scheduler_new(AvahiInterface *i) {
     s->interface = i;
     s->time_event_queue = i->monitor->server->time_event_queue;
     s->next_id = 0;
+    s->n_history = 0;
 
     AVAHI_LLIST_HEAD_INIT(AvahiQueryJob, s->jobs);
     AVAHI_LLIST_HEAD_INIT(AvahiQueryJob, s->history);
@@ -407,9 +417,13 @@ void avahi_query_scheduler_incoming(AvahiQueryScheduler *s, AvahiKey *key) {
 
     /* Look if there's a history job for this key. If there is, just
      * update the elapse time */
-    if (!(qj = find_history_job(s, key)))
+    if (!(qj = find_history_job(s, key))) {
+        if (s->n_history >= AVAHI_QUERY_HISTORY_MAX)
+            return; /* We might just ask the same question again */
+
         if (!(qj = job_new(s, key, 1)))
             return; /* OOM */
+    }
 
     gettimeofday(&qj->delivery, NULL);
     job_set_elapse_time(s, qj, AVAHI_QUERY_HISTORY_MSEC, 0);

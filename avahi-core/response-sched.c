@@ -42,6 +42,12 @@
 /* Remote packets can suppress local traffic as long as this value */
 #define AVAHI_RESPONSE_SUPPRESS_MSEC 700
 
+/* Incoming packets stop adding history and suppressed jobs at this many of
+ * each. The lists are searched for every record, so one packet must not be
+ * able to grow them without limit. */
+#define AVAHI_RESPONSE_HISTORY_MAX 256
+#define AVAHI_RESPONSE_SUPPRESSED_MAX 256
+
 typedef struct AvahiResponseJob AvahiResponseJob;
 
 typedef enum {
@@ -69,6 +75,8 @@ struct AvahiResponseScheduler {
     AvahiInterface *interface;
     AvahiTimeEventQueue *time_event_queue;
 
+    unsigned n_history, n_suppressed;
+
     AVAHI_LLIST_HEAD(AvahiResponseJob, jobs);
     AVAHI_LLIST_HEAD(AvahiResponseJob, history);
     AVAHI_LLIST_HEAD(AvahiResponseJob, suppressed);
@@ -93,10 +101,13 @@ static AvahiResponseJob* job_new(AvahiResponseScheduler *s, AvahiRecord *record,
 
     if ((rj->state = state) == AVAHI_SCHEDULED)
         AVAHI_LLIST_PREPEND(AvahiResponseJob, jobs, s->jobs, rj);
-    else if (rj->state == AVAHI_DONE)
+    else if (rj->state == AVAHI_DONE) {
         AVAHI_LLIST_PREPEND(AvahiResponseJob, jobs, s->history, rj);
-    else  /* rj->state == AVAHI_SUPPRESSED */
+        s->n_history++;
+    } else { /* rj->state == AVAHI_SUPPRESSED */
         AVAHI_LLIST_PREPEND(AvahiResponseJob, jobs, s->suppressed, rj);
+        s->n_suppressed++;
+    }
 
     return rj;
 }
@@ -110,10 +121,13 @@ static void job_free(AvahiResponseScheduler *s, AvahiResponseJob *rj) {
 
     if (rj->state == AVAHI_SCHEDULED)
         AVAHI_LLIST_REMOVE(AvahiResponseJob, jobs, s->jobs, rj);
-    else if (rj->state == AVAHI_DONE)
+    else if (rj->state == AVAHI_DONE) {
         AVAHI_LLIST_REMOVE(AvahiResponseJob, jobs, s->history, rj);
-    else /* rj->state == AVAHI_SUPPRESSED */
+        s->n_history--;
+    } else { /* rj->state == AVAHI_SUPPRESSED */
         AVAHI_LLIST_REMOVE(AvahiResponseJob, jobs, s->suppressed, rj);
+        s->n_suppressed--;
+    }
 
     avahi_record_unref(rj->record);
     avahi_free(rj);
@@ -143,6 +157,7 @@ static void job_mark_done(AvahiResponseScheduler *s, AvahiResponseJob *rj) {
 
     AVAHI_LLIST_REMOVE(AvahiResponseJob, jobs, s->jobs, rj);
     AVAHI_LLIST_PREPEND(AvahiResponseJob, jobs, s->history, rj);
+    s->n_history++;
 
     rj->state = AVAHI_DONE;
 
@@ -162,6 +177,8 @@ AvahiResponseScheduler *avahi_response_scheduler_new(AvahiInterface *i) {
 
     s->interface = i;
     s->time_event_queue = i->monitor->server->time_event_queue;
+
+    s->n_history = s->n_suppressed = 0;
 
     AVAHI_LLIST_HEAD_INIT(AvahiResponseJob, s->jobs);
     AVAHI_LLIST_HEAD_INIT(AvahiResponseJob, s->history);
@@ -452,10 +469,14 @@ void avahi_response_scheduler_incoming(AvahiResponseScheduler *s, AvahiRecord *r
         /* Found a history job, let's update it */
         avahi_record_unref(rj->record);
         rj->record = avahi_record_ref(record);
-    } else
+    } else {
+        if (s->n_history >= AVAHI_RESPONSE_HISTORY_MAX)
+            return; /* We might just send the same response again */
+
         /* Found no existing history job, so let's create a new one */
         if (!(rj = job_new(s, record, AVAHI_DONE)))
             return; /* OOM */
+    }
 
     rj->flush_cache = flush_cache;
     rj->querier_valid = 0;
@@ -490,6 +511,9 @@ void avahi_response_scheduler_suppress(AvahiResponseScheduler *s, AvahiRecord *r
         rj->record = avahi_record_ref(record);
 
     } else {
+
+        if (s->n_suppressed >= AVAHI_RESPONSE_SUPPRESSED_MAX)
+            return; /* We might just send a response the querier knows */
 
         /* Create a new entry */
         if (!(rj = job_new(s, record, AVAHI_SUPPRESSED)))

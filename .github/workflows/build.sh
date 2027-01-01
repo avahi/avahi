@@ -201,9 +201,14 @@ case "$1" in
     install-build-deps-netbsd)
         path="pub/pkgsrc/packages/NetBSD/$(uname -p)/$(uname -r|sed 's/_.*//')/All"
         # https://www.netbsd.org/mirrors/#pkgsrc-main
-        PKG_PATH="https://ftp.jaist.ac.jp/$path;https://ftp.NetBSD.org/$path;https://cdn.NetBSD.org/$path" \
-        PKG_RCD_SCRIPTS=yes \
-            pkg_add -u autoconf automake clang compiler-rt dbus expat gettext git glib gmake intltool libdaemon libtool \
+        export PKG_PATH="https://ftp.jaist.ac.jp/$path;https://ftp.NetBSD.org/$path;https://cdn.NetBSD.org/$path"
+        export PKG_RCD_SCRIPTS=yes
+        if [[ "$(uname -p)" == x86_64 ]]; then
+            pkg_add -u sysupgrade
+            sysupgrade -o SETS=base32 fetch
+            sysupgrade -o SETS=base32 sets
+        fi
+        pkg_add -u autoconf automake clang compiler-rt dbus expat gettext git glib gmake intltool libdaemon libtool \
             meson pkgconf python314 socat wget
         install_dfuzzer
         install_radamsa

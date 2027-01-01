@@ -41,6 +41,7 @@ struct AvahiDNSServerInfo {
     AvahiRecord *srv_record;
     AvahiSHostNameResolver *host_name_resolver;
     AvahiAddress address;
+    int found;
     AvahiLookupResultFlags flags;
 
     AVAHI_LLIST_FIELDS(AvahiDNSServerInfo, info);
@@ -111,6 +112,7 @@ static void host_name_resolver_callback(
     switch (event) {
         case AVAHI_RESOLVER_FOUND: {
             i->address = *a;
+            i->found = 1;
 
             i->browser->callback(
                 i->browser,
@@ -172,6 +174,7 @@ static void record_browser_callback(
             i->interface = interface;
             i->protocol = protocol;
             i->srv_record = avahi_record_ref(record);
+            i->found = 0;
             i->host_name_resolver = avahi_s_host_name_resolver_prepare(
                 b->server,
                 interface, protocol,
@@ -199,7 +202,11 @@ static void record_browser_callback(
             if (!(i = get_server_info(b, interface, protocol, record)))
                 return;
 
-            if (!i->host_name_resolver)
+            /* NEW is only delivered after the SRV target resolves. A
+             * missing resolver does not mean the address is valid:
+             * prepare can fail for a single-label name, and a failed
+             * lookup also clears the resolver without filling address. */
+            if (i->found)
                 b->callback(
                     b,
                     interface,

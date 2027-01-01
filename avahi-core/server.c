@@ -1524,6 +1524,9 @@ AvahiServer *avahi_server_new(const AvahiPoll *poll_api, const AvahiServerConfig
 void avahi_server_free(AvahiServer* s) {
     assert(s);
 
+    /* Prevent a transition to RUNNING as pending probes are removed. */
+    s->state = AVAHI_SERVER_INVALID;
+
     /* Remove all browsers */
 
     while (s->dns_server_browsers)

@@ -43,6 +43,7 @@ noinst_PROGRAMS = \
 	timeeventq-test \
 	hashmap-test \
 	iface-test \
+	server-free-test \
 	querier-test \
 	update-test \
 	cname-test
@@ -51,7 +52,8 @@ TESTS = \
 	dns-spin-test \
 	dns-test \
 	hashmap-test \
-	iface-test
+	iface-test \
+	server-free-test
 endif
 
 libavahi_core_la_SOURCES = \
@@ -178,6 +180,10 @@ iface_test_SOURCES = \
 	iface-test.c
 iface_test_CFLAGS = $(AM_CFLAGS)
 iface_test_LDADD = $(AM_LDADD) ../avahi-common/libavahi-common.la libavahi-core.la
+
+server_free_test_SOURCES = server-free-test.c
+server_free_test_CFLAGS = $(AM_CFLAGS)
+server_free_test_LDADD = $(AM_LDADD) ../avahi-common/libavahi-common.la libavahi-core.la
 
 valgrind: avahi-test
 	$(LIBTOOL) --mode=execute valgrind --leak-check=full --track-origins=yes --track-fds=yes --error-exitcode=1 ./avahi-test
